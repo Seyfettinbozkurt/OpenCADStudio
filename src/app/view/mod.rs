@@ -541,6 +541,25 @@ pub(in crate::app) fn nav_cursor(tab: &DocumentTab) -> crate::ui::overlay::NavCu
     }
 }
 
+impl OpenCADStudio {
+    /// The cursor for tab `i`: that of its armed navigation tool, or the
+    /// closed hand while a drag (the wheel button's, or one the navigation
+    /// style gives another button) pans the view.
+    pub(in crate::app) fn viewport_nav_cursor(&self, i: usize) -> crate::ui::overlay::NavCursor {
+        use crate::app::settings::NavAction;
+        use crate::ui::overlay::NavCursor;
+        let tab = &self.tabs[i];
+        let armed = nav_cursor(tab);
+        if armed == NavCursor::None
+            && tab.scene.selection.borrow().input.middle_down
+            && self.nav_drag_action(i) == NavAction::Pan
+        {
+            return NavCursor::Pan;
+        }
+        armed
+    }
+}
+
 /// Clear gap (px) kept between the render-mode bar (top-left) and the ViewCube
 /// (top-right) before the cube is judged to collide and hides.
 const VIEWCUBE_GAP: f32 = 12.0;
@@ -1313,6 +1332,7 @@ impl OpenCADStudio {
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
         let viewcube_visible = !thumbnail_capture_clean && self.viewcube_visible_in(tab, active_vp_w);
+        tab.scene.view_state.viewcube_on_world.set(!self.prefs.viewcube_follows_ucs);
         // Start tab: render welcome page in place of the viewport.
         // Surrounding chrome (tab bar, status bar) stays; the welcome widget
         // returned here also flags the rest of `view` to skip drawing-only
@@ -2690,7 +2710,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 pane_move_rect,
                 pane_drop_rect,
                 pane_hover,
-                nav_cursor(tab),
+                self.viewport_nav_cursor(i),
                 self.ribbon.open_dropdown.is_some()
                     || (self.mtext_editor.is_some() && tab.active_cmd.is_none()),
                 hover_locked,

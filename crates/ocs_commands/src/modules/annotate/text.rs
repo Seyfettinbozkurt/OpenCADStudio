@@ -300,6 +300,9 @@ impl TextCommand {
         text.vertical_alignment = self.vertical;
         text.alignment_point = if self.is_two_point() {
             let second = self.plane.to_local(self.second_point?);
+            // It runs from the first point to the second, whatever the
+            // rotation of the text before it.
+            text.rotation = (second.y - first.y).atan2(second.x - first.x);
             Some(Vector3::new(second.x, second.y, second.z))
         } else if matches!((self.horizontal, self.vertical), (HA::Left, VA::Baseline)) {
             None
@@ -558,8 +561,9 @@ impl CadCommand for TextCommand {
                 let Some(angle) = self.plane.angle(first, point) else {
                     return CmdResult::NeedPoint;
                 };
+                // Only a typed angle is the next text's: one slanted text drawn
+                // with the mouse left every later one slanted (#6266).
                 self.rotation = angle;
-                session().rotation = angle;
                 self.open_editor()
             }
             Step::SecondPoint => {
@@ -634,6 +638,41 @@ impl CadCommand for TextCommand {
         None
     }
 
+    /// A frame of a few letters while the height and the rotation are asked,
+    /// so a click there shows beforehand how the text will stand (#6255).
+    fn on_preview_wires(&mut self, point: DVec3) -> Vec<WireModel> {
+        let Some(first) = self.first_point.filter(|_| !self.is_two_point()) else {
+            return Vec::new();
+        };
+        let (height, angle) = match self.step {
+            Step::Height => (self.plane.vector_to_local(point - first).truncate().length(), self.rotation),
+            Step::Rotation => (self.height, self.plane.angle(first, point).unwrap_or(self.rotation)),
+            _ => return Vec::new(),
+        };
+        let height = height * if self.annotative { self.annotation_multiplier } else { 1.0 };
+        if height <= 1.0e-9 {
+            return Vec::new();
+        }
+        let width = height * 4.0 * self.width_factor;
+        let left = match self.horizontal {
+            HA::Right => -width,
+            HA::Center | HA::Middle => -width * 0.5,
+            _ => 0.0,
+        };
+        let bottom = match self.vertical {
+            VA::Top => -height,
+            VA::Middle => -height * 0.5,
+            _ if self.horizontal == HA::Middle => -height * 0.5,
+            _ => 0.0,
+        };
+        let origin = self.plane.to_local(first);
+        let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)].map(|(x, y)| {
+            let at = glam::DVec2::from_angle(angle).rotate(glam::DVec2::new(left + width * x, bottom + height * y));
+            self.plane.to_world(origin + at.extend(0.0)).to_array()
+        });
+        vec![WireModel::solid_f64("text_frame".into(), corners.to_vec(), WireModel::CYAN, false)]
+    }
+
     fn text_editing(&self) -> Option<&dyn crate::command::TextEditing> {
         Some(self)
     }
@@ -676,6 +715,20 @@ mod tests {
             value: value.to_string(),
             ..Default::default()
         }
+    }
+
+    /// While the rotation is asked, the frame lies along the cursor.
+    #[test]
+    fn the_frame_shows_the_angle_a_click_would_set() {
+        let defaults = TextCreationDefaults { style_name: "Standard".into(), height: 1.0, width_factor: 1.0, oblique_angle: 0.0 };
+        let mut command = TextCommand::with_defaults(defaults, Vec::new(), 1.0, u64::MAX - 7);
+        assert!(command.on_preview_wires(DVec3::X).is_empty());
+        command.on_point(DVec3::new(1.0, 1.0, 0.0));
+        command.on_text_input("2");
+        let frame = command.on_preview_wires(DVec3::new(1.0, 9.0, 0.0));
+        let points = &frame[0].points;
+        assert!((points[1][0] - 1.0).abs() < 1e-5 && points[1][1] > 8.0, "{:?}", points[1]);
+        assert!((points[3][0] + 1.0).abs() < 1e-5 && (points[3][1] - 1.0).abs() < 1e-5, "{:?}", points[3]);
     }
 
     fn empty() -> Session {
@@ -788,6 +841,27 @@ mod typed_unit_tests {
         crate::entities::common::set_unit_context(saved);
         assert!((command.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
         session().rotation = saved_rotation;
+    }
+
+    /// A text between two points is stored with their direction, not with the
+    /// rotation of the text written before it.
+    #[test]
+    fn a_fitted_text_is_stored_with_its_own_direction() {
+        let defaults = TextCreationDefaults {
+            style_name: "Standard".into(),
+            height: 2.5,
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+        };
+        for horizontal in [HA::Fit, HA::Aligned] {
+            let mut command = TextCommand::with_defaults(defaults.clone(), Vec::new(), 1.0, 0);
+            command.horizontal = horizontal;
+            command.rotation = 0.7;
+            command.first_point = Some(DVec3::new(2.0, 3.0, 0.0));
+            command.second_point = Some(DVec3::new(2.0, 9.0, 0.0));
+            let text = command.make_entity().unwrap();
+            assert!((text.rotation - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        }
     }
 }
 

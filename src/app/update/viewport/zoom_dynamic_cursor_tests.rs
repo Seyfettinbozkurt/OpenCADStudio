@@ -86,3 +86,28 @@ fn each_navigation_tool_reports_its_own_mode() {
         );
     }
 }
+
+/// Panning with the wheel button shows the hand while the button is down,
+/// as the PAN command does, and gives the crosshair back on release.
+#[test]
+fn a_wheel_button_pan_shows_the_hand_until_release() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    drag_to(&mut app, 300.0);
+    assert_eq!(app.viewport_nav_cursor(i), NavCursor::None);
+
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
+    assert_eq!(app.viewport_nav_cursor(i), NavCursor::Pan);
+    drag_to(&mut app, 350.0);
+    assert_eq!(app.viewport_nav_cursor(i), NavCursor::Pan);
+
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddleRelease));
+    assert_eq!(app.viewport_nav_cursor(i), NavCursor::None);
+
+    // Shift + wheel button orbits, so it must not show the hand.
+    app.keys.shift_down = true;
+    let _ = app.update(Message::Viewport(ViewportMsg::MiddlePress));
+    assert_eq!(app.viewport_nav_cursor(i), NavCursor::None);
+}

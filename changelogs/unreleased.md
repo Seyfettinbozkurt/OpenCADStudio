@@ -136,6 +136,8 @@
 - **Layouts and large plans:** panning or zooming in one viewport of a layout no longer draws the other viewports again, and in Model only the visible part of a large reference goes to the graphics card (#6236). *([@zeber05](https://github.com/zeber05))*
 - **Panning and zooming a very large plan:** while the view moves, the many lines of a large 2D plan are drawn in a simplified form, prepared in the background, and the full drawing is back a moment after the view stops. The longest stalls get much shorter (#6253). *([@zeber05](https://github.com/zeber05))*
 - **Performance panel:** the copied log ends with the ten slowest frames and what each of them drew. They were overwritten a second or two after a stutter (#6142).
+- Pan and zoom in a large plan, above all inside a viewport with displayed plot styles: fills keep their styled form while only the view moves, and the full detail for the place where you stop is prepared in the background (#6261). *([@zeber05](https://github.com/zeber05))*
+- **Moving and zooming in large plans:** full detail comes back sooner after the view stops when there is little to draw, and preparing it takes less memory. *([@zeber05](https://github.com/zeber05))* (#6306)
 
 ## External References
 
@@ -161,7 +163,7 @@
 
 ## Layer Manager
 
-- **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager, and a layer created with `LAYER NEW` appears in both lists right away (#6238).
+- **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes
@@ -171,6 +173,8 @@
 ## Grading
 
 - **Grading Group Properties** edits the automatic surface of a group that comes with a drawing: its tessellation, and turning it off, which asks whether to delete the surface or keep it as a surface of its own. A group made here is written with its site, and one saved without a site gets it on the next save (#6237).
+- Turning off the automatic surface of a grading group and keeping the surface keeps all of its faces. Only part of them was left before. Fields and check boxes that are off look dimmed (#6259). *([@ramox81](https://github.com/ramox81))*
+- **Grading Group Properties** renames the group: change **Name** and pick Apply or OK. The name goes to the group's own record, also for a group that comes with a drawing.
 - **Grading Group Properties** keeps a volume base surface that was turned off or changed for a group that comes with a drawing: it is written to the group's own record. The old one came back at the next read (#6223).
 - **Create Gradings** shows the volume base surface of the group you pick or make as its target surface, also for a group that comes with a drawing (#6218).
 - A save says how many gradings it wrote as blocks because their records could not be written (#6219).
@@ -187,6 +191,7 @@
 - A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
 - A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
+- A map in a dialog that replaces another one with the same map asks for its pictures again. It stayed grey until you moved it (#6263).
 
 ## Polar tracking
 
@@ -199,6 +204,9 @@
 
 ## Fixes
 
+- **Circle grips:** the box for how much the radius changes is there right after the click on the grip, with **Tab** for the radius itself. It only came after `D` or `R` (#6129).
+- **Automation:** in `--serve`, a plain `open` shows a drawing on the layout it was saved on, with its view and entered viewport, as the window does. A script that needs model space says so with `CTAB Model` (#6256).
+- **`EXTRIM` trims only what crosses the boundary:** Objects that lie wholly on the clicked side stay now; the new option **Erase uncut objects** removes them too, as before. Cut polylines, ellipses and splines keep their type, arcs, color and layer instead of becoming white polylines of many short lines, and rays and construction lines are trimmed as well (#6254).
 - **MCP:** a layout made by `layout_create` with `viewport: false` gets no viewport from `page_setup_set`, a plot or its first opening either (#6249).
 - **Status bar menus:** with many layouts the list of the ☰ menu no longer ends in an empty space; it fits above the bar however many rows of tabs that has (#6246).
 - **Paste between drawings with a different UCS:** `PASTECLIP` and `PASTEBLOCK` place the objects along the axes of the current UCS, as they lay in the UCS they were copied in; the preview shows it. `PASTEBLOCK` no longer turns objects in a drawing whose UCS is turned. `PASTEORIG` keeps the world coordinates (#6235).
@@ -297,3 +305,48 @@
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).
 - `OSOPTIONS` 2 lets object snaps find the strokes of **hatch patterns**: their ends, midpoints, crossings and nearest points. With 3, the default, they are left out as before. *([@emrahoksak](https://github.com/emrahoksak))*
 - The joined letter **ن** in the middle of a word shows again in text with Persian SHX fonts such as Sade and Naskhd. It was left blank (#6252).
+- `TEXT` shows a frame with the size and the angle of the text while it asks for the height and the rotation, so a click there does not turn the text unseen (#6255).
+- Drawings with **many different small blocks** pan and zoom more smoothly: the lines of neighbouring small blocks go to the graphics card in one command. Before, almost every line that differed from the one before took a command of its own (#6142).
+- The window that lists the unsaved drawings when the program closes shows the keys on its buttons: **(S)** saves all, **(N)** discards all, **(C)** cancels (#6131).
+- Panning stays smooth **deep inside a large plan with references**: a close-up of the lines around the view is drawn while it moves. *([@zeber05](https://github.com/zeber05))* (#6265)
+- Persian or Arabic typed with the Persian keyboard in a style with an **SHX font and Backward** reads right again. Such a font has no letters at these characters, so another font draws them, and *Backward* showed them mirrored. They now stand joined and from right to left, where the backward text would stand (#6266).
+- `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
+- **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
+- `CREATESURFACEPROFILE`: a profile view draws the ground also at an offset from the alignment and on a surface with holes, open where the surface is missing. The line follows edits of the surface and the alignment, also after the drawing is saved and opened again. *([@david-oliveira88](https://github.com/david-oliveira88))* (#6268)
+- An **arrow drawn as one polyline** (`PLINE` with `Width`) shows a thin shaft and a head that narrows to its tip, also when it is drawn towards the tip. It was a bar as wide as the head. Its dashes plot too, and a Hidden plot ends the shaft where a solid begins. *([@jespinolao](https://github.com/jespinolao))* (#6269)
+- **XCLIP** applies its front and back plane (**Clipdepth**), and cuts solids and meshes. An inverted clip shows the same however its boundary was drawn and is saved so that other programs open the file; one saved before is mended as it opens. Gradients keep their colours, all four sides of a frame along the boundary show, and a wide line ends along a slanting side. *([@jespinolao](https://github.com/jespinolao))* (#6270)
+- A **shaded plot** without a picture of its own paints each face where it lies: the sides of a box show whole, solids that go through each other end where they meet, and 3D faces and meshes take part. A plot style no longer turns a solid into one black shape. *([@jespinolao](https://github.com/jespinolao))* (#6271)
+- **Plugins (API v115):** `DialogDef::fit_window` gives a dialog that follows another one a window of its own size. *([@Nozzit](https://github.com/Nozzit))* (#6260)
+- **`NAVVCUBEORIENT`** 0 keeps the ViewCube to the world directions, also while you sketch or draw on another plane; 1, as before, turns it with the UCS. **Options** › **Modeling** › **Display Tools** has it too (#6273).
+- The preset views (**SE Isometric** and the others) always show the model upright. After a corner of the ViewCube was clicked on another plane they could leave it upside down (#6273).
+- **TRIM**, **EXTEND**, **EXTRIM**, **FILLET** and **CHAMFER** work on a circle, an arc or an ellipse whose plane faces straight down, as mirroring in a side view and many imported drawings leave them. The wrong side was removed, or no crossing was found. *([@insanedps](https://github.com/insanedps))* (#6274)
+- **Heavy 2D polylines** (`POLYLINE`, common in older drawings) take their height along in `MOVE`, `COPY`, `SCALE`, `ROTATE3D`, `ALIGN`, `3DARRAY`, and out of a raised block with `EXPLODE` and `NCOPY`. `MIRROR` of one that faces down puts it in the right place. *([@insanedps](https://github.com/insanedps))* (#6275)
+- **NCOPY** copies texts, paragraphs and hatches too: click inside one. A line within a few pixels of the click still comes first. *([@insanedps](https://github.com/insanedps))* (#6276)
+- **DIMRADIUS**, **DIMDIAMETER**, **DIMJOGGED** and **DIMARC** on a curve that faces down are no longer mirrored. *([@insanedps](https://github.com/insanedps))* (#6277)
+- **EXPLODE** of an unevenly scaled block keeps the shape of a block in it that stands at an angle: it comes out as its objects, where they were drawn. *([@insanedps](https://github.com/insanedps))* (#6278)
+- Hatches with elliptic sides keep their shape under an uneven scale. *([@insanedps](https://github.com/insanedps))* (#6279)
+- **TRIM**, **EXTRIM** and **EXTEND** keep the slope of a line drawn in space. *([@insanedps](https://github.com/insanedps))* (#6280)
+- **TRIM** and **EXTRIM** cut a closed spline to one open piece, and a spline that rises keeps its heights. *([@insanedps](https://github.com/insanedps))* (#6281)
+- **TRIM**, **EXTEND** and **EXTRIM** work on heavy 2D polylines and on 3D polylines, and a trimmed polyline keeps the widths of its segments. *([@insanedps](https://github.com/insanedps))* (#6282)
+- **PEDIT** and **JOIN** take 3D polylines. *([@insanedps](https://github.com/insanedps))* (#6283)
+- **STRETCH** works on circles, texts, blocks, heavy polylines and hatches that face down. *([@insanedps](https://github.com/insanedps))* (#6284)
+- **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
+- A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
+- Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)
+- **Plots** keep the fade of PDF underlays, and SVG and DWF that of pictures, also without plot transparency. *([@insanedps](https://github.com/insanedps))* (#6288)
+- Hyperlinks on level and upright lines reach the PDF. *([@insanedps](https://github.com/insanedps))* (#6289)
+- The PDF of a sheet set carries its dates and creator. *([@insanedps](https://github.com/insanedps))* (#6290)
+- **LIST** and **DBLIST** show the points of every kind of object, with its length, area, volume, measurement or pattern. *([@insanedps](https://github.com/insanedps))* (#6292)
+- `UCS X`, `UCS Y` and `UCS Z` turn the axes in double precision, so objects far from the origin land where the angle puts them. *([@insanedps](https://github.com/insanedps))* (#6293)
+- **HATCH** and **GRADIENT** follow a turned, tilted or raised UCS: the angle, the drawn rectangle and the search for the boundary. *([@insanedps](https://github.com/insanedps))* (#6294)
+- **DIMCENTER** and **CENTERMARK** draw along the axes of the UCS. *([@insanedps](https://github.com/insanedps))* (#6295)
+- **FILLET** joins parallel lines with a half circle on a side plane or a slope too. *([@insanedps](https://github.com/insanedps))* (#6296)
+- **FILLET**, **CHAMFER** and **JOIN** work on arcs, circles, ellipses and polylines in any plane. *([@insanedps](https://github.com/insanedps))* (#6297, #6298)
+- **3DMIRROR** mirrors any objects across any plane: three points, a UCS plane through a point, or a picked normal. It asks whether to erase the source objects. *([@insanedps](https://github.com/insanedps))* (#6301)
+- A sheet taken back to the World UCS stays there, and the step can be undone. *([@insanedps](https://github.com/insanedps))* (#6302)
+- **CHPROP** asks for the next property until Enter and sets them all in one step. *([@insanedps](https://github.com/insanedps))* (#6303)
+- **EXPLODE** turns a table into its lines and texts. *([@insanedps](https://github.com/insanedps))* (#6304)
+- A text placed with Align or Fit keeps its direction when it gets another justification. *([@insanedps](https://github.com/insanedps))* (#6305)
+- **STRETCH:** object snap is off while you pick the objects to stretch, so the corners of the window stay where you click. It is on again for the base point and the second point (#6291).
+- Panning with the **wheel button** shows a hand until you let go, as `PAN` does. The crosshair stayed on before. *([@Seyfettinbozkurt](https://github.com/Seyfettinbozkurt))*

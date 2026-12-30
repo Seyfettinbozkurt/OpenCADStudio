@@ -85,7 +85,25 @@ pub fn stretch_entity_with_predicate(
     excluded: &[(Handle, DVec3)],
     delta: DVec3,
 ) -> bool {
-    let in_area = |pt: DVec3| contains(pt) && !is_excluded(excluded, handle, pt);
+    // Some objects store their points in their own plane: those are tested
+    // where they show, and moved by `delta` as that plane sees it.
+    let plane = crate::entities::transform::stored_plane(entity);
+    let delta = match plane {
+        Some(normal) => {
+            let world = (delta.x, delta.y, delta.z);
+            crate::entities::transform::wcs_point_to_ocs(world, normal).into()
+        }
+        None => delta,
+    };
+    let in_area = |pt: DVec3| {
+        let pt = match plane {
+            Some(normal) => {
+                crate::entities::transform::ocs_point_to_wcs((pt.x, pt.y, pt.z), normal).into()
+            }
+            None => pt,
+        };
+        contains(pt) && !is_excluded(excluded, handle, pt)
+    };
     let in_win = |x: f64, y: f64| in_area(DVec3::new(x, y, 0.0));
     let (dx, dy, dz) = (delta.x, delta.y, delta.z);
     let mut stretched = false;
@@ -142,8 +160,9 @@ pub fn stretch_entity_with_predicate(
                 .iter()
                 .map(|v| [v.location.x, v.location.y])
                 .collect();
+            let height = p.elevation;
             for v in &mut p.vertices {
-                if in_area(DVec3::new(v.location.x, v.location.y, v.location.z)) {
+                if in_area(DVec3::new(v.location.x, v.location.y, height)) {
                     v.location.x += dx;
                     v.location.y += dy;
                     stretched = true;
@@ -188,15 +207,8 @@ pub fn stretch_entity_with_predicate(
             }
         }
         document::EntityType::Insert(ins) => {
-            // The insertion point is stored in the block's OCS, but users see
-            // (and Shift+click) its WCS position. Test the WCS point so the
-            // commit agrees with the highlight and the planner.
-            let normal = ins.normal;
-            let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
-                (ins.insert_point.x, ins.insert_point.y, ins.insert_point.z),
-                (normal.x, normal.y, normal.z),
-            );
-            if in_area(DVec3::new(x, y, z)) {
+            let p = ins.insert_point;
+            if in_area(DVec3::new(p.x, p.y, p.z)) {
                 ins.insert_point.x += dx;
                 ins.insert_point.y += dy;
                 ins.insert_point.z += dz;
@@ -1367,8 +1379,10 @@ impl crate::command::SelectionOptions for StretchCommand {
 }
 
 impl crate::command::PointStepDetails for StretchCommand {
+    /// The points that select are the bare cursor: object snap would pull
+    /// them onto the objects being selected (#6291).
     fn wants_raw_point(&self) -> bool {
-        matches!(&self.step, Step::Mode(mode) if mode.is_path())
+        crate::command::DragSelection::selects_by_window(self)
     }
     fn picks_base_point(&self) -> bool {
         matches!(self.step, Step::Base)
@@ -1568,6 +1582,72 @@ mod shift_stretch_tests {
                     })),
             }) => assert_eq!(areas, expected_areas),
             _ => panic!("Shift selection must remove the objects it selects"),
+        }
+    }
+
+    /// An object facing down stores mirrored coordinates: it stretches where
+    /// it shows, by the distance given.
+    #[test]
+    fn objects_facing_down_stretch_like_those_facing_up() {
+        use crate::entities::transform::{plan_stretch, stretchable_points, StretchPlan};
+        use document::entities::hatch::{BoundaryEdge, BoundaryPath, PolylineEdge};
+        use document::entities::{Circle, Hatch, Insert, Polyline2D, Text, Vertex2D};
+
+        // Each has one point at x = 10 as it shows.
+        let objects = |side: f64| {
+            let normal = Vector3::new(0.0, 0.0, side);
+            let at = |x: f64, y: f64| Vector3::new(side * x, y, 0.0);
+            let mut circle = Circle::from_center_radius(at(10.0, 0.0), 2.0);
+            circle.normal = normal;
+            let mut text = Text::with_value("T", at(10.0, 5.0));
+            text.normal = normal;
+            let mut insert = Insert::new("B", at(10.0, 10.0));
+            insert.normal = normal;
+            let mut polyline = Polyline2D::new();
+            polyline.normal = normal;
+            for x in [0.0, 10.0] {
+                polyline.vertices.push(Vertex2D::new(at(x, 15.0)));
+            }
+            let mut hatch = Hatch::new();
+            hatch.is_solid = true;
+            hatch.normal = normal;
+            let mut path = BoundaryPath::external();
+            path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+                [(0.0, 20.0), (10.0, 20.0), (0.0, 25.0)]
+                    .map(|(x, y)| document::types::Vector2::new(side * x, y))
+                    .to_vec(),
+                true,
+            )));
+            hatch.paths.push(path);
+            [
+                document::EntityType::Circle(circle),
+                document::EntityType::Text(Box::new(text)),
+                document::EntityType::Insert(Box::new(insert)),
+                document::EntityType::Polyline2D(Box::new(polyline)),
+                document::EntityType::Hatch(Box::new(hatch)),
+            ]
+        };
+        let shown = |entity: &document::EntityType| -> Vec<[i64; 2]> {
+            let points = stretchable_points(entity);
+            let round = |v: f64| (v * 1e6).round() as i64;
+            points
+                .iter()
+                .map(|p| [round(p.world.x), round(p.world.y)])
+                .collect()
+        };
+        let window = (DVec3::new(8.0, -5.0, 0.0), DVec3::new(12.0, 30.0, 0.0));
+        let area = StretchArea::box_world(window.0, window.1);
+        let compiled = CompiledStretchAreas::new(std::slice::from_ref(&area));
+        let delta = DVec3::new(4.0, 1.0, 0.0);
+        for (mut up, mut down) in objects(1.0).into_iter().zip(objects(-1.0)) {
+            let before = shown(&up);
+            assert_eq!(shown(&down), before);
+            let plan = plan_stretch(&down, Handle::NULL, &compiled, &Default::default(), &[]);
+            assert!(matches!(&plan, StretchPlan::Vertices(points) if points.len() == 1));
+            assert!(stretch_entity(&mut up, &[window], delta));
+            assert!(stretch_entity(&mut down, &[window], delta));
+            assert_ne!(shown(&up), before);
+            assert_eq!(shown(&down), shown(&up));
         }
     }
 
@@ -2094,7 +2174,9 @@ mod shift_stretch_tests {
         let document::EntityType::Insert(insert) = &entity else {
             panic!("insert")
         };
-        assert_eq!(insert.insert_point, Vector3::new(6.0, 2.0, 3.0));
+        let p = insert.insert_point;
+        let shown = crate::entities::transform::ocs_point_to_wcs((p.x, p.y, p.z), (0.0, 1.0, 0.0));
+        assert_eq!(shown, (wx + 5.0, wy, wz));
     }
 
     #[test]
