@@ -8,9 +8,11 @@ ribbon: Home tab › Annotation panel; Annotate tab › Text panel
 1. The command line shows the current text style, height, annotative setting and justification.
 2. Specify the start point of the text, or type an option.
 3. Specify the height (type a value or pick a point). This step is skipped when the text style has a fixed height.
-4. Specify the rotation angle (type a value or pick a point).
+4. Specify the rotation angle: type a value, press Enter to keep the angle shown in brackets, or pick a point. A pick turns the text towards that point. For horizontal text type `0`.
 5. Type the text in the in-place editor. Press Enter to start the next line below; each line is its own object.
 6. Press Enter on an empty line, or Esc, to finish.
+
+A frame at the start point shows the size and the angle while you are asked for the height and the rotation.
 
 ## Options
 | Option | What it does |
@@ -22,7 +24,7 @@ ribbon: Home tab › Annotation panel; Annotate tab › Text panel
 - **Align**: pick both ends of the baseline; the height follows from the length.
 - **Fit**: pick both ends of the baseline, then the height; the text is squeezed or stretched to fit between the points.
 - Pressing Enter at the first prompt (without picking a point) continues one line below the last line you wrote in this drawing.
-- The rotation you type is remembered for the next `TEXT`.
+- The rotation you type is remembered for the next `TEXT`. One you pick with the mouse is for this text only; after it, Enter at the rotation gives the angle typed last, `0` if there was none.
 - With an annotative text style, the height prompt asks for the paper text height.
 - The default height and rotation in angle brackets use the drawing's units: the height uses the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and the rotation uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)) from [`ANGBASE`](ANGBASE-System-Variable).
 - The height in the settings line, and the style list, use the same formats.

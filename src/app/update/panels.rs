@@ -141,6 +141,7 @@ impl OpenCADStudio {
             PanelsMsg::ToggleCleanScreen => {
                 self.clean_screen_saved.clean_screen ^= true;
                 self.clean_screen_saved.clean_screen_properties = false;
+                self.clean_screen_saved.clean_screen_layers = false;
                 self.clean_screen_saved.clean_screen_parameters_manager = false;
                 self.clean_screen_saved.clean_screen_authoring_palettes = false;
                 self.clean_screen_saved.clean_screen_tool_palettes = false;
@@ -209,6 +210,11 @@ impl OpenCADStudio {
             PanelsMsg::ShowViewCubeChanged(show) => {
                 self.prefs.show_viewcube = show;
                 self.ribbon.set_viewcube(show);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            PanelsMsg::ViewCubeFollowsUcs(on) => {
+                self.set_viewcube_follows_ucs(on);
                 self.persist_settings_if_changed();
                 Task::none()
             }

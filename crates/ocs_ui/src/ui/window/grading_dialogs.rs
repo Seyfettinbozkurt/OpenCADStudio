@@ -499,9 +499,8 @@ pub enum StyleMsg {
 }
 
 /// Grading Group Properties of group `group`: its information (the
-/// description written to the group's record; the name not: the codec
-/// keeps no writer for it), its automatic surface and volume base surface, and what its gradings
-/// use.
+/// name and the description, written to the group's record), its automatic
+/// surface and volume base surface, and what its gradings use.
 #[derive(Debug, Clone)]
 pub struct GroupPropsWindow {
     pub group: u64,
@@ -853,7 +852,7 @@ fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Me
 }
 
 fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(crate::ui::style::form::dimmable_field_style);
     if let Some(on) = on {
         input = input.on_input(move |s| msg(on(s)));
     }
@@ -869,7 +868,8 @@ fn choice<'a>(current: String, options: Vec<String>, on: Option<fn(String) -> Gr
 }
 
 fn icon_button<'a>(icon: &'static [u8], m: Option<GradingDialogMsg>) -> Element<'a, Message> {
-    button(crate::ui::icons::themed(icon, 13.0)).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
+    let glyph = if m.is_some() { crate::ui::icons::themed(icon, 13.0) } else { crate::ui::icons::themed_disabled(icon, 13.0) };
+    button(glyph).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
 }
 
 fn read_only<'a>(value: String) -> Element<'a, Message> {
@@ -2079,7 +2079,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(4);
     let summary = crate::tf!("{} gradings · {} criteria · {} styles", w.gradings, w.criteria.len(), w.styles.len()).into_owned();
     let body = column![
-        stacked(t!("Name").into_owned(), field(&w.name, None)),
+        stacked(t!("Name").into_owned(), field(&w.name, Some(GradingDialogMsg::Name))),
         fold(t!("Description").into_owned(), if w.folds.open(Fold::GroupDescription) { String::new() } else { first_line(&w.description) }, Fold::GroupDescription, w.folds, field(&w.description, Some(GradingDialogMsg::DescriptionText))),
         fold(t!("Automatic surface").into_owned(), w.surface.clone().unwrap_or_default(), Fold::GroupSurface, w.folds, surface),
         fold(t!("Volume base surface").into_owned(), if w.base_on { base_name } else { String::new() }, Fold::GroupBase, w.folds, base),

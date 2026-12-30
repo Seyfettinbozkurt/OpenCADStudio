@@ -316,10 +316,18 @@ impl OpenCADStudio {
         {
             let Some(window) = self.windows.os_windows.iter_mut().find(|window| window.content == Detached::Tool(kind)) else { return Task::none() };
             let frame = window_frame(kind);
-            let target = Size::new(size.width.ceil() + frame, size.height.ceil() + frame);
+            // Content that fills all it is given measures the main window:
+            // the window stays just inside it, as one that opens does.
+            let (main_w, main_h) = self.win_size;
+            let cap = |v: f32, main: f32| if main <= 0.0 || v < main { v } else { main * 0.95 };
+            let target = Size::new(cap(size.width.ceil() + frame, main_w), cap(size.height.ceil() + frame, main_h));
             window.placement.w = target.width;
             window.placement.h = target.height;
-            return iced::window::resize(window.id, target);
+            let resized = iced::window::resize(window.id, target);
+            // A window low on the screen must not grow behind the taskbar.
+            #[cfg(target_os = "windows")]
+            let resized = resized.chain(iced::window::run(window.id, fit_dialog_to_work_area).discard());
+            return resized;
         }
         #[allow(unreachable_code)]
         Task::none()
@@ -791,18 +799,25 @@ impl OpenCADStudio {
         self.float_pallet_centred(id);
     }
 
-    /// Bring pallet `id`'s window of its own to the front and give it the
-    /// focus. `None` when it has no such window.
+    /// Unfold and focus the pallet's own window, if it has one.
     pub(crate) fn raise_pallet_window(
-        &self,
+        &mut self,
         id: crate::ui::dock::PanelId,
     ) -> Option<Task<Message>> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.windows.os_windows
-                .iter()
-                .find(|window| window.content == Detached::Panel(id))
-                .map(|window| iced::window::gain_focus(window.id))
+            let window = self
+                .windows
+                .os_windows
+                .iter_mut()
+                .find(|window| window.content == Detached::Panel(id))?;
+            // A pending auto-hide from before the command must not fold it again.
+            window.fold_gen = window.fold_gen.wrapping_add(1);
+            let window_id = window.id;
+            Some(
+                self.fold_pallet_window(window_id, false)
+                    .chain(iced::window::gain_focus(window_id)),
+            )
         }
         #[cfg(target_arch = "wasm32")]
         {

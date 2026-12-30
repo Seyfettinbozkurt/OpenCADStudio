@@ -1013,25 +1013,50 @@ impl PropertyEditable for Polyline2D {
     }
 }
 
+/// The height of a heavy polyline is one number for all its vertices, and
+/// moving the vertices leaves that number behind: give it to them before
+/// `change` and take it back from them afterwards.
+pub(crate) fn carrying_height(polyline: &mut Polyline2D, change: impl FnOnce(&mut Polyline2D)) {
+    height_to_vertices(polyline);
+    change(polyline);
+    height_from_vertices(polyline);
+}
+
+pub(crate) fn height_to_vertices(polyline: &mut Polyline2D) {
+    for vertex in &mut polyline.vertices {
+        vertex.location.z = polyline.elevation;
+    }
+}
+
+pub(crate) fn height_from_vertices(polyline: &mut Polyline2D) {
+    if let Some(vertex) = polyline.vertices.first() {
+        polyline.elevation = vertex.location.z;
+    }
+}
+
 impl Transformable for Polyline2D {
     fn apply_transform(&mut self, t: &EntityTransform) {
-        crate::entities::transform::apply_standard_entity_transform(
-            self,
-            t,
-            |entity, p1, p2| {
-                for v in &mut entity.vertices {
-                    crate::entities::transform::reflect_xy_point(
-                        &mut v.location.x,
-                        &mut v.location.y,
-                        p1,
-                        p2,
-                    );
-                    // Bulge encodes which side the arc bows to; a reflection
-                    // reverses it or every curved segment flips to the wrong side.
-                    v.bulge = -v.bulge;
-                }
-            },
-        );
+        let normal = self.normal;
+        carrying_height(self, |polyline| {
+            crate::entities::transform::apply_ocs_entity_transform(
+                polyline,
+                t,
+                normal,
+                |entity, p1, p2| {
+                    for v in &mut entity.vertices {
+                        crate::entities::transform::reflect_xy_point(
+                            &mut v.location.x,
+                            &mut v.location.y,
+                            p1,
+                            p2,
+                        );
+                        // Bulge encodes which side the arc bows to; a reflection
+                        // reverses it or every curved segment flips to the wrong side.
+                        v.bulge = -v.bulge;
+                    }
+                },
+            );
+        });
     }
 }
 
@@ -1192,6 +1217,52 @@ fn rebuild_polyline3d_fit(pl: &mut Polyline3D) -> bool {
     pl.vertices = controls;
     pl.flags.spline_fit = true;
     true
+}
+
+/// Changes the vertices the user placed; a spline fit is made again from them.
+/// The polyline stays as it is when `edit` refuses, or when too few vertices
+/// are left for the fit.
+pub fn edit_polyline3d_controls(
+    pl: &mut Polyline3D,
+    edit: impl FnOnce(&mut Vec<document::entities::Vertex3DPolyline>) -> bool,
+) -> bool {
+    let mut edited = pl.clone();
+    let mut controls = polyline3d_controls(pl);
+    if !edit(&mut controls) {
+        return false;
+    }
+    for vertex in &mut controls {
+        vertex.flags =
+            (vertex.flags & !(POLY3D_SPLINE_POINT | POLY3D_SPLINE_CONTROL)) | POLY3D_VERTEX;
+    }
+    edited.vertices = controls;
+    if !rebuild_polyline3d_fit(&mut edited) {
+        return false;
+    }
+    *pl = edited;
+    true
+}
+
+/// PEDIT Spline on a 3D polyline: a fit of the drawing's SPLINETYPE through
+/// the vertices the user placed. `None` when there are too few of them.
+pub fn spline_polyline3d(pl: &Polyline3D) -> Option<Polyline3D> {
+    use document::entities::polyline3d::SmoothSurfaceType as SST;
+    let mut fitted = pl.clone();
+    fitted.smooth_type = if SPLINE_TYPE.with(|c| c.get()) == 5 {
+        SST::QuadraticBSpline
+    } else {
+        SST::CubicBSpline
+    };
+    edit_polyline3d_controls(&mut fitted, |_| true).then_some(fitted)
+}
+
+/// PEDIT Decurve on a 3D polyline: straight segments between the vertices the
+/// user placed.
+pub fn decurve_polyline3d(pl: &Polyline3D) -> Polyline3D {
+    let mut straight = pl.clone();
+    straight.smooth_type = document::entities::polyline3d::SmoothSurfaceType::None;
+    let _ = edit_polyline3d_controls(&mut straight, |_| true);
+    straight
 }
 
 /// `frame` (SPLFRAME on) also draws a spline-fit polyline's frame, from the
@@ -1910,5 +1981,64 @@ mod tests {
         assert_eq!(pl.vertices[1].end_width, 4.0);
 
         assert_eq!(polyline2d_global_width(&pl), None);
+    }
+
+    /// The same arrow as `lwpolyline` has, of the older kind.
+    #[test]
+    fn an_arrow_is_wide_only_where_its_head_starts() {
+        let mut arrow = make_test_polyline2d(3, 0.0, 0.0);
+        arrow.vertices[1].start_width = 2.5;
+        let drawn = RenderConvertible::to_render(&arrow, &document::Document::new()).expect("lines");
+        let RenderObject::TaperedLines(_, widths) = drawn.object else {
+            panic!("a band of one width");
+        };
+        assert_eq!(widths, [0.0, 0.0, 0.0, 2.5, 0.0]);
+    }
+
+    /// All its vertices stand at one height, which goes along with every change.
+    #[test]
+    fn a_heavy_polyline_takes_its_height_along() {
+        use glam::DVec3;
+        let changed = |change: EntityTransform| {
+            let mut polyline = make_test_polyline2d(3, 0.0, 0.0);
+            polyline.elevation = 3.0;
+            polyline.apply_transform(&change);
+            polyline
+        };
+        let up = changed(EntityTransform::Translate(DVec3::new(1.0, 2.0, 5.0)));
+        assert_eq!((up.elevation, up.vertices[1].location.x), (8.0, 11.0));
+        let twice = changed(EntityTransform::Scale { center: DVec3::ZERO, factor: 2.0 });
+        assert_eq!(twice.elevation, 6.0);
+        let over = changed(EntityTransform::Rotate {
+            center: DVec3::new(0.0, 0.0, 10.0),
+            axis: DVec3::X,
+            angle_rad: std::f64::consts::PI,
+        });
+        // Upside down at height 17, which its own axis counts downwards.
+        assert!((over.normal.z + 1.0).abs() < 1e-9 && (over.elevation + 17.0).abs() < 1e-9, "{over:?}");
+    }
+
+    /// Facing down, the stored X runs the other way than the drawing's.
+    #[test]
+    fn a_heavy_polyline_facing_down_is_mirrored_where_it_is_seen() {
+        use glam::DVec3;
+        let mut polyline = make_test_polyline2d(2, 0.0, 0.0);
+        polyline.normal = Vector3::new(0.0, 0.0, -1.0);
+        polyline.elevation = -3.0;
+        polyline.apply_transform(&EntityTransform::Mirror {
+            p1: DVec3::new(5.0, 0.0, 0.0),
+            p2: DVec3::new(5.0, 1.0, 0.0),
+            working_normal: DVec3::Z,
+        });
+        // Drawn from x 0 to -10, so across x 5 it runs from 10 to 20.
+        let to_world = document::types::Matrix3::arbitrary_axis(polyline.normal);
+        let drawn: Vec<Vector3> = polyline
+            .vertices
+            .iter()
+            .map(|v| to_world * Vector3::new(v.location.x, v.location.y, polyline.elevation))
+            .collect();
+        for (at, x) in drawn.iter().zip([10.0, 20.0]) {
+            assert!((*at - Vector3::new(x, 0.0, 3.0)).length() < 1e-9, "{drawn:?}");
+        }
     }
 }
